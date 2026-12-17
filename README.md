@@ -23,6 +23,14 @@ chmod +x ChatGPT-*.AppImage
 
 To verify a download, get `SHA256SUMS` from the same release and run `sha256sum -c SHA256SUMS --ignore-missing` in the download directory.
 
+Release assets also carry signed build provenance, so you can check that a file was built by this repository's release workflow:
+
+```sh
+gh attestation verify ChatGPT-<version>-x86_64.AppImage --repo derlocke-ng/chatgpt-appimage
+```
+
+If your system has no FUSE, run `./ChatGPT-*.AppImage --appimage-extract-and-run` instead.
+
 Each release also includes `UPSTREAM-DEB-SHA256SUMS`, the SHA256 of the upstream OpenAI `.deb` files that were repacked, so the input can be compared against OpenAI's own package.
 
 Desktop integration (menu entry, icon) is also provided by tools such as AppImageLauncher or appimaged, and `appimageupdatetool ChatGPT-*.AppImage` fetches new releases as delta downloads.

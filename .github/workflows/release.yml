@@ -5,12 +5,21 @@ on:
     - cron: '23 4 * * *'
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
-  build-release:
+  build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      exists: ${{ steps.existing.outputs.exists }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -41,6 +50,29 @@ jobs:
             printf 'exists=false\n' >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Smoke test x86_64
+        if: steps.existing.outputs.exists == 'false'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -eu
+          docker run --rm \
+            --cap-drop=ALL \
+            --security-opt=no-new-privileges \
+            -e VERSION \
+            -v "$PWD/dist:/dist:ro" \
+            -v "$PWD/scripts:/scripts:ro" \
+            ubuntu:22.04 \
+            sh -c '
+              set -eu
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends \
+                  xvfb xauth libgtk-3-0 libnss3 libasound2 libgbm1 libnotify4 \
+                  libxss1 libxtst6 libsecret-1-0
+              sh /scripts/smoke-test.sh "/dist/ChatGPT-$VERSION-x86_64.AppImage"
+            '
+
       - name: Build aarch64
         if: steps.existing.outputs.exists == 'false'
         run: ./build.sh aarch64
@@ -57,16 +89,60 @@ jobs:
             printf '%s  chatgpt_%s.deb\n' "${sum%% *}" "${arch##*:}"
           done > dist/UPSTREAM-DEB-SHA256SUMS
 
-      - name: Create release
+      - name: Upload artifacts
         if: steps.existing.outputs.exists == 'false'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    if: needs.build.outputs.exists == 'false' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+
+      - name: Verify artifacts
+        env:
+          v: ${{ needs.build.outputs.version }}
+        run: |
+          set -eu
+          cd dist
+          sha256sum -c SHA256SUMS
+          test -s "ChatGPT-$v-x86_64.AppImage"
+          test -s "ChatGPT-$v-aarch64.AppImage"
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/ChatGPT-*.AppImage
+            dist/ChatGPT-*.AppImage.zsync
+            dist/SHA256SUMS
+            dist/UPSTREAM-DEB-SHA256SUMS
+
+      - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
-          v: ${{ steps.version.outputs.version }}
+          GH_REPO: ${{ github.repository }}
+          v: ${{ needs.build.outputs.version }}
         run: |
           set -eu
           gh release create "v$v" \
             --title "ChatGPT $v" \
-            --notes "Unofficial AppImage repack of the ChatGPT desktop deb (upstream version $v). UPSTREAM-DEB-SHA256SUMS lists the SHA256 of the upstream debs that were repacked. Not affiliated with or endorsed by OpenAI." \
+            --notes "Unofficial AppImage repack of the ChatGPT desktop deb (upstream version $v). UPSTREAM-DEB-SHA256SUMS lists the SHA256 of the upstream debs that were repacked. Verify provenance with: gh attestation verify ChatGPT-$v-x86_64.AppImage --repo $GH_REPO. Not affiliated with or endorsed by OpenAI." \
             "dist/ChatGPT-$v-x86_64.AppImage" \
             "dist/ChatGPT-$v-x86_64.AppImage.zsync" \
             "dist/ChatGPT-$v-aarch64.AppImage" \

@@ -22,15 +22,20 @@ case $arch in
         ;;
 esac
 
-shellcheck /work/AppRun /work/build.sh /work/scripts/build-appimage.sh
+shellcheck /work/AppRun /work/build.sh /work/scripts/build-appimage.sh /work/scripts/smoke-test.sh
 
 work=/work/build/$arch
 appdir=$work/AppDir
 rm -rf "$work"
 mkdir -p "$appdir" "$work/control" /work/dist
 
-curl -fL -o "$work/chatgpt.deb" \
+curl -fL --proto '=https' --tlsv1.2 --retry 3 --retry-delay 5 -o "$work/chatgpt.deb" \
     "https://persistent.oaistatic.com/codex-app-prod/linux/deb/latest/chatgpt_${deb_arch}.deb"
+
+if [ "$(head -c 8 "$work/chatgpt.deb")" != '!<arch>' ]; then
+    printf 'downloaded file is not a deb (ar) archive\n' >&2
+    exit 1
+fi
 
 bsdtar -xOf "$work/chatgpt.deb" 'control.tar*' |
     bsdtar -xf - -C "$work/control"

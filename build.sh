@@ -11,6 +11,8 @@ docker build -t chatgpt-appimage-builder .
 
 for arch do
     docker run --rm \
+        --cap-drop=ALL \
+        --security-opt=no-new-privileges \
         --user "$(id -u):$(id -g)" \
         -e HOME=/tmp \
         -e GITHUB_REPOSITORY="${GITHUB_REPOSITORY:-}" \
