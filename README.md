@@ -23,6 +23,8 @@ chmod +x ChatGPT-*.AppImage
 
 To verify a download, get `SHA256SUMS` from the same release and run `sha256sum -c SHA256SUMS --ignore-missing` in the download directory.
 
+Each release also includes `UPSTREAM-DEB-SHA256SUMS`, the SHA256 of the upstream OpenAI `.deb` files that were repacked, so the input can be compared against OpenAI's own package.
+
 Desktop integration (menu entry, icon) is also provided by tools such as AppImageLauncher or appimaged, and `appimageupdatetool ChatGPT-*.AppImage` fetches new releases as delta downloads.
 
 ## Build it yourself
