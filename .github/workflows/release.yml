@@ -12,7 +12,9 @@ jobs:
   build-release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
 
       - name: Build x86_64
         run: ./build.sh x86_64
@@ -30,9 +32,10 @@ jobs:
         id: existing
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -eu
-          if gh release view "v${{ steps.version.outputs.version }}" >/dev/null 2>&1; then
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
             printf 'exists=true\n' >> "$GITHUB_OUTPUT"
           else
             printf 'exists=false\n' >> "$GITHUB_OUTPUT"
@@ -48,19 +51,25 @@ jobs:
           set -eu
           cd dist
           sha256sum ChatGPT-* > SHA256SUMS
+          cd ..
+          for arch in x86_64:amd64 aarch64:arm64; do
+            sum=$(sha256sum "build/${arch%%:*}/chatgpt.deb")
+            printf '%s  chatgpt_%s.deb\n' "${sum%% *}" "${arch##*:}"
+          done > dist/UPSTREAM-DEB-SHA256SUMS
 
       - name: Create release
         if: steps.existing.outputs.exists == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
+          v: ${{ steps.version.outputs.version }}
         run: |
           set -eu
-          v='${{ steps.version.outputs.version }}'
           gh release create "v$v" \
             --title "ChatGPT $v" \
-            --notes "Unofficial AppImage repack of the ChatGPT desktop deb (upstream version $v). Not affiliated with or endorsed by OpenAI." \
+            --notes "Unofficial AppImage repack of the ChatGPT desktop deb (upstream version $v). UPSTREAM-DEB-SHA256SUMS lists the SHA256 of the upstream debs that were repacked. Not affiliated with or endorsed by OpenAI." \
             "dist/ChatGPT-$v-x86_64.AppImage" \
             "dist/ChatGPT-$v-x86_64.AppImage.zsync" \
             "dist/ChatGPT-$v-aarch64.AppImage" \
             "dist/ChatGPT-$v-aarch64.AppImage.zsync" \
-            dist/SHA256SUMS
+            dist/SHA256SUMS \
+            dist/UPSTREAM-DEB-SHA256SUMS

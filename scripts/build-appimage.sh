@@ -39,6 +39,12 @@ if [ -z "$version" ]; then
     printf 'no Version field in deb control file\n' >&2
     exit 1
 fi
+case $version in
+    *[!A-Za-z0-9.+~:_-]*)
+        printf 'unexpected characters in deb version: %s\n' "$version" >&2
+        exit 1
+        ;;
+esac
 
 bsdtar -xOf "$work/chatgpt.deb" 'data.tar*' |
     bsdtar --no-same-owner -xf - -C "$appdir"
